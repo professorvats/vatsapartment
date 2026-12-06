@@ -137,6 +137,8 @@ func main() {
 	mux.HandleFunc("GET /api/booking-management", handleAPIBookings)
 	mux.HandleFunc("GET /api/room-assignments", handleAPIAssignments)
 	mux.HandleFunc("GET /api/blog/preview", handleBlogPreview)
+	mux.HandleFunc("GET /api/blog", handleAPIBlogList)
+	mux.HandleFunc("GET /api/blog/{slug}", handleAPIBlogGet)
 	mux.HandleFunc("POST /api/bookings", handleCreateBooking)
 	mux.HandleFunc("POST /api/contact", handleContactPost)
 	mux.HandleFunc("POST /api/blog", handleAPIBlogCreate)

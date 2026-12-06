@@ -18,6 +18,7 @@
 <form method="POST" action="/admin/blog/save" class="space-y-4 max-w-3xl bg-sf-lowest border border-ol-variant rounded-2xl p-4 sm:p-6 shadow-sm">
   {{if .Post}}
   <input type="hidden" name="id" value="{{.Post.ID}}">
+  {{if .Post.RevisionOf}}<p class="text-sm text-on-sf-variant">This is a revision draft. Selecting Published replaces the content of the existing article at its current URL.</p>{{end}}
   {{end}}
 
   <div>

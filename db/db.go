@@ -217,6 +217,9 @@ func runMigrations() error {
 				created_at TIMESTAMPTZ DEFAULT NOW(),
 				updated_at TIMESTAMPTZ DEFAULT NOW()
 			)`},
+		{"blog_revision_of", `
+			ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS revision_of TEXT
+			REFERENCES blog_posts(id) ON DELETE SET NULL`},
 		{"api_keys", `
 			CREATE TABLE IF NOT EXISTS api_keys (
 				id TEXT PRIMARY KEY,
