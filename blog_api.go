@@ -36,6 +36,55 @@ type blogInput struct {
 
 var newBlogSlug = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
+type publicBlog struct {
+	Title       string `json:"title"`
+	Slug        string `json:"slug"`
+	Excerpt     string `json:"excerpt"`
+	URL         string `json:"url"`
+	Author      string `json:"author"`
+	ImageURL    string `json:"image_url,omitempty"`
+	CreatedAt   string `json:"created_at"`
+	ContentHTML string `json:"content_html,omitempty"`
+}
+
+func publicBlogView(post BlogPost, createdAt string) publicBlog {
+	return publicBlog{
+		Title: post.Title, Slug: post.Slug, Excerpt: post.Excerpt, URL: siteURL + "/blog/" + post.Slug,
+		Author: post.Author, ImageURL: post.ImageURL, CreatedAt: createdAt, ContentHTML: post.Content,
+	}
+}
+
+func handleAPIBlogList(w http.ResponseWriter, _ *http.Request) {
+	jsonContent(w)
+	posts, err := getPublishedBlogs(0)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Unable to load articles"})
+		return
+	}
+	items := make([]publicBlog, 0, len(posts))
+	for _, post := range posts {
+		items = append(items, publicBlogView(post, post.CreatedISO))
+	}
+	json.NewEncoder(w).Encode(map[string][]publicBlog{"posts": items})
+}
+
+func handleAPIBlogGet(w http.ResponseWriter, r *http.Request) {
+	jsonContent(w)
+	post, createdAt, err := getPublishedBlog(r.Context(), r.PathValue("slug"))
+	if errors.Is(err, sql.ErrNoRows) {
+		w.WriteHeader(http.StatusNotFound)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Article not found"})
+		return
+	}
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Unable to load article"})
+		return
+	}
+	json.NewEncoder(w).Encode(publicBlogView(post, createdAt))
+}
+
 func handleAPIBlogCreate(w http.ResponseWriter, r *http.Request) {
 	jsonContent(w)
 	reply := func(status int, result map[string]any) {

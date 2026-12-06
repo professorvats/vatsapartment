@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -25,6 +26,7 @@ type BlogPost struct {
 	Status     string
 	RevisionOf string
 	CreatedAt  string
+	CreatedISO string
 	UpdatedAt  string
 }
 
@@ -66,17 +68,7 @@ func renderBlogPost(w http.ResponseWriter, r *http.Request, slug string) {
 		return
 	}
 
-	var post BlogPost
-	var createdISO string
-	err := db.DB.QueryRow(
-		`SELECT id, title, slug, COALESCE(excerpt,''), content, COALESCE(image_url,''),
-		 COALESCE(author,'Vats Apartment'), status,
-		 TO_CHAR(created_at, 'Mon DD, YYYY'), TO_CHAR(updated_at, 'Mon DD, YYYY'),
-		 TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-		 FROM blog_posts WHERE slug = $1 AND status = 'published'`,
-		slug,
-	).Scan(&post.ID, &post.Title, &post.Slug, &post.Excerpt, &post.Content,
-		&post.ImageURL, &post.Author, &post.Status, &post.CreatedAt, &post.UpdatedAt, &createdISO)
+	post, createdISO, err := getPublishedBlog(r.Context(), slug)
 
 	if err != nil {
 		http.NotFound(w, r)
@@ -94,6 +86,22 @@ func renderBlogPost(w http.ResponseWriter, r *http.Request, slug string) {
 		"DateISO":         createdISO,
 		"MetaDescription": metaDescription,
 	})
+}
+
+func getPublishedBlog(ctx context.Context, slug string) (BlogPost, string, error) {
+	var post BlogPost
+	var createdISO string
+	err := db.DB.QueryRowContext(ctx,
+		`SELECT id, title, slug, COALESCE(excerpt,''), content, COALESCE(image_url,''),
+		 COALESCE(author,'Vats Apartment'), status,
+		 TO_CHAR(created_at, 'Mon DD, YYYY'), TO_CHAR(updated_at, 'Mon DD, YYYY'),
+		 TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+		 FROM blog_posts WHERE slug = $1 AND status = 'published'`,
+		slug,
+	).Scan(&post.ID, &post.Title, &post.Slug, &post.Excerpt, &post.Content,
+		&post.ImageURL, &post.Author, &post.Status, &post.CreatedAt, &post.UpdatedAt, &createdISO)
+
+	return post, createdISO, err
 }
 
 func handleAdminBlogList(w http.ResponseWriter, r *http.Request) {
@@ -227,7 +235,8 @@ func handleAdminBlogSave(w http.ResponseWriter, r *http.Request) {
 func getPublishedBlogs(limit int) ([]BlogPost, error) {
 	rows, err := db.DB.Query(
 		`SELECT id, title, slug, COALESCE(excerpt,''), COALESCE(image_url,''), 
-		 COALESCE(author,'Vats Apartment'), TO_CHAR(created_at, 'Mon DD, YYYY')
+		 COALESCE(author,'Vats Apartment'), TO_CHAR(created_at, 'Mon DD, YYYY'),
+		 TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 		 FROM blog_posts WHERE status = 'published' ORDER BY created_at DESC, slug LIMIT NULLIF($1,0)`, limit)
 	if err != nil {
 		return nil, err
@@ -237,13 +246,15 @@ func getPublishedBlogs(limit int) ([]BlogPost, error) {
 	var posts []BlogPost
 	for rows.Next() {
 		var p BlogPost
-		rows.Scan(&p.ID, &p.Title, &p.Slug, &p.Excerpt, &p.ImageURL, &p.Author, &p.CreatedAt)
+		if err := rows.Scan(&p.ID, &p.Title, &p.Slug, &p.Excerpt, &p.ImageURL, &p.Author, &p.CreatedAt, &p.CreatedISO); err != nil {
+			return nil, err
+		}
 		posts = append(posts, p)
 	}
 	if posts == nil {
 		posts = []BlogPost{}
 	}
-	return posts, nil
+	return posts, rows.Err()
 }
 
 func blogHTML(content string) template.HTML {

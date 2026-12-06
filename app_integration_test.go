@@ -303,6 +303,18 @@ func testBlogEditorialAPI(t *testing.T) {
 	}
 	assertArticle("editorial-original", "Live original", "published")
 	assertArticle("review-editorial-original", "Editorial revision", "draft")
+	draftRequest := httptest.NewRequest(http.MethodGet, "/api/blog/review-editorial-original", nil)
+	draftRequest.SetPathValue("slug", "review-editorial-original")
+	draftResponse := httptest.NewRecorder()
+	handleAPIBlogGet(draftResponse, draftRequest)
+	expect(draftResponse, http.StatusNotFound)
+	list := httptest.NewRecorder()
+	handleAPIBlogList(list, httptest.NewRequest(http.MethodGet, "/api/blog", nil))
+	expect(list, http.StatusOK)
+	if strings.Contains(list.Body.String(), "review-editorial-original") || !strings.Contains(list.Body.String(), "editorial-original") {
+		t.Fatal("public blog collection includes a private draft or omits a live article")
+	}
+
 	request := httptest.NewRequest(http.MethodPost, "/admin/blog/save", nil)
 	if err := saveExistingBlog(request, BlogPost{ID: created.ID, Slug: "attempted-url-change", Title: "Edited", Content: "Approved", Status: "published"}); err != nil {
 		t.Fatal(err)
