@@ -3,14 +3,15 @@ package main
 import (
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"net/smtp"
 	"os"
 	"strings"
 	"time"
 
-	"vatsapartment-go/db"
 	"golang.org/x/crypto/bcrypt"
+	"vatsapartment-go/db"
 )
 
 type Room struct {
@@ -32,23 +33,54 @@ func handleHome(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	render(w, "home.html", nil)
+	offer := strings.TrimSpace(os.Getenv("SINGLE_TENANT_OFFER"))
+	data := map[string]interface{}{"BookingCTA": "Check availability", "Offer": offer}
+	rooms, err := getRooms()
+	if err == nil {
+		if len(availableBookingRooms(rooms)) == 0 {
+			data["BookingCTA"] = "Join the waitlist"
+		}
+		var lowest Room
+		for _, room := range rooms {
+			if room.Price > 0 && (lowest.Price == 0 || room.Price < lowest.Price) {
+				lowest = room
+			}
+		}
+		data["StartingRent"] = lowest.Price
+		if isDoubleRoom(lowest.Type) {
+			data["SharedRent"] = lowest.Price / 2
+		}
+	}
+	render(w, "home.html", data)
 }
 
 func handleLogout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     "session",
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   r.TLS != nil,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   -1,
-	})
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	if endSession(w, r, adminSession) {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	}
 }
 
 func handleBookNow(w http.ResponseWriter, r *http.Request) {
+	renderBookingPage(w, bookingRequest{}, "", false)
+}
+
+func handleBookingForm(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Unable to read your booking request.", http.StatusBadRequest)
+		return
+	}
+	body := bookingRequest{Room: r.PostForm.Get("room"), Name: r.PostForm.Get("name"),
+		Phone: r.PostForm.Get("phone"), Date: r.PostForm.Get("date")}
+	if message := body.validate(time.Now()); message != "" {
+		renderBookingPage(w, body, message, false)
+		return
+	}
+	_, _, message := saveBooking(r, body)
+	renderBookingPage(w, body, message, message == "")
+}
+
+func renderBookingPage(w http.ResponseWriter, request bookingRequest, message string, saved bool) {
 	rooms, err := getRooms()
 	if err != nil {
 		http.Error(w, "Failed to load rooms", 500)
@@ -56,21 +88,49 @@ func handleBookNow(w http.ResponseWriter, r *http.Request) {
 	}
 	grouped := groupByFloor(rooms)
 
-	var availableRooms []Room
-	for _, room := range rooms {
-		if room.Status != "occupied" && room.Price > 0 {
-			availableRooms = append(availableRooms, room)
-		}
-	}
-
-	noRooms := len(availableRooms) == 0
+	availableRooms := availableBookingRooms(rooms)
 
 	render(w, "booknow.html", map[string]interface{}{
-		"Floors":          grouped,
-		"Rooms":           rooms,
-		"AvailableRooms":  availableRooms,
-		"NoRoomsAvailable": noRooms,
+		"Floors":           grouped,
+		"Rooms":            rooms,
+		"AvailableRooms":   availableRooms,
+		"NoRoomsAvailable": len(availableRooms) == 0,
+		"Request":          request,
+		"Error":            message,
+		"Saved":            saved,
+		"Offer":            strings.TrimSpace(os.Getenv("SINGLE_TENANT_OFFER")),
+		"Today":            time.Now().In(propertyTimeZone).Format(time.DateOnly),
 	})
+}
+
+func isDoubleRoom(roomType string) bool {
+	return strings.Contains(strings.ToLower(roomType), "double")
+}
+
+func formatRent(amount float64) string {
+	precision := 0
+	if math.Trunc(amount) != amount {
+		precision = 2
+	}
+	number := fmt.Sprintf("%.*f", precision, amount)
+	whole, fraction, hasFraction := strings.Cut(number, ".")
+	for i := len(whole) - 3; i > 0; i -= 2 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	if hasFraction {
+		return whole + "." + fraction
+	}
+	return whole
+}
+
+func availableBookingRooms(rooms []Room) []Room {
+	var available []Room
+	for _, room := range rooms {
+		if room.Status == "vacant" && room.Price > 0 {
+			available = append(available, room)
+		}
+	}
+	return available
 }
 
 func handleRoomShowcase(w http.ResponseWriter, r *http.Request) {
@@ -105,83 +165,45 @@ func handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	username := r.FormValue("username")
 	password := r.FormValue("password")
 
-	// Helper: try admin login
-	tryAdmin := func() bool {
-		adminUser := os.Getenv("ADMIN_USERNAME")
-		adminPass := os.Getenv("ADMIN_PASSWORD")
-		if adminUser != "" && adminPass != "" && username == adminUser && password == adminPass {
-			return true
-		}
-		var hash string
-		err := db.DB.QueryRow("SELECT password_hash FROM users WHERE username = $1", username).Scan(&hash)
-		if err != nil {
-			return false
-		}
-		return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
-	}
-
-	// Helper: try tenant login, returns tenantID
-	tryTenant := func() string {
-		var tenantID, hash string
-		err := db.DB.QueryRow("SELECT id, COALESCE(password_hash,'') FROM tenants WHERE phone = $1 AND status = 'active'", username).Scan(&tenantID, &hash)
-		if err != nil || hash == "" {
+	adminLogin := func() string {
+		if db.IsLegacyAdminPassword(password) {
 			return ""
 		}
-		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+		var id, hash string
+		err := db.DB.QueryRowContext(r.Context(), "SELECT id, password_hash FROM users WHERE username=$1 AND role='admin'", username).Scan(&id, &hash)
+		if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
 			return ""
 		}
-		return tenantID
+		return id
+	}
+	tenantLogin := func() string {
+		var id, hash string
+		err := db.DB.QueryRowContext(r.Context(), "SELECT id, COALESCE(password_hash,'') FROM tenants WHERE phone=$1 AND status='active'", username).Scan(&id, &hash)
+		if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+			return ""
+		}
+		return id
 	}
 
-	// Auto-detect: if input looks like a phone number, try tenant first
-	isPhone := len(username) >= 10
-	for _, c := range username {
-		if c != '+' && (c < '0' || c > '9') {
-			isPhone = false
-			break
-		}
+	kind, dashboard, check := adminSession, "/admin/dashboard", adminLogin
+	fallbackKind, fallbackDashboard, fallbackCheck := tenantSession, "/tenant/dashboard", tenantLogin
+	if len(username) >= 10 && strings.Trim(username, "+0123456789") == "" {
+		kind, fallbackKind = fallbackKind, kind
+		dashboard, fallbackDashboard = fallbackDashboard, dashboard
+		check, fallbackCheck = fallbackCheck, check
 	}
-
-	if isPhone {
-		if tid := tryTenant(); tid != "" {
-			http.SetCookie(w, &http.Cookie{
-				Name: "tenant_session", Value: "tenant:" + tid,
-				Path: "/", HttpOnly: true, Secure: r.TLS != nil,
-				SameSite: http.SameSiteLaxMode, Expires: time.Now().Add(24 * time.Hour),
-			})
-			http.Redirect(w, r, "/tenant/dashboard", http.StatusSeeOther)
+	principal := check()
+	if principal == "" {
+		principal, kind, dashboard = fallbackCheck(), fallbackKind, fallbackDashboard
+	}
+	if principal != "" {
+		if err := startSession(w, r, kind, principal); err != nil {
+			log.Printf("Login session creation failed: %v", err)
+			http.Error(w, "Sign-in is temporarily unavailable.", http.StatusServiceUnavailable)
 			return
 		}
-		// phone-based tenant failed, try admin with same phone
-		if tryAdmin() {
-			http.SetCookie(w, &http.Cookie{
-				Name: "session", Value: username,
-				Path: "/", HttpOnly: true, Secure: r.TLS != nil,
-				SameSite: http.SameSiteLaxMode, Expires: time.Now().Add(24 * time.Hour),
-			})
-			http.Redirect(w, r, "/admin/dashboard", http.StatusSeeOther)
-			return
-		}
-	} else {
-		if tryAdmin() {
-			http.SetCookie(w, &http.Cookie{
-				Name: "session", Value: username,
-				Path: "/", HttpOnly: true, Secure: r.TLS != nil,
-				SameSite: http.SameSiteLaxMode, Expires: time.Now().Add(24 * time.Hour),
-			})
-			http.Redirect(w, r, "/admin/dashboard", http.StatusSeeOther)
-			return
-		}
-		// admin failed, try tenant
-		if tid := tryTenant(); tid != "" {
-			http.SetCookie(w, &http.Cookie{
-				Name: "tenant_session", Value: "tenant:" + tid,
-				Path: "/", HttpOnly: true, Secure: r.TLS != nil,
-				SameSite: http.SameSiteLaxMode, Expires: time.Now().Add(24 * time.Hour),
-			})
-			http.Redirect(w, r, "/tenant/dashboard", http.StatusSeeOther)
-			return
-		}
+		http.Redirect(w, r, dashboard, http.StatusSeeOther)
+		return
 	}
 
 	render(w, "login.html", map[string]interface{}{"Error": "Invalid credentials. Please try again."})
@@ -207,7 +229,7 @@ func getRooms() ([]Room, error) {
 		}
 		rooms = append(rooms, r)
 	}
-	return rooms, nil
+	return rooms, rows.Err()
 }
 
 func groupByFloor(rooms []Room) []FloorGroup {

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"fmt"
 	"log"
@@ -13,10 +14,10 @@ import (
 
 var DB *sql.DB
 
-func Init() error {
+func Connect() error {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		dsn = "postgresql://neondb_owner:npg_rIeMGo3CVYF9@ep-tiny-resonance-abne6jfo-pooler.eu-west-2.aws.neon.tech/neondb?sslmode=require"
+		return fmt.Errorf("DATABASE_URL is required")
 	}
 
 	var err error
@@ -32,6 +33,13 @@ func Init() error {
 		return fmt.Errorf("db ping: %w", err)
 	}
 
+	return nil
+}
+
+func Init() error {
+	if err := Connect(); err != nil {
+		return err
+	}
 	log.Println("DB connected, running migrations...")
 	if err := runMigrations(); err != nil {
 		return fmt.Errorf("migrations: %w", err)
@@ -55,6 +63,14 @@ func runMigrations() error {
 				created_at TIMESTAMPTZ DEFAULT NOW(),
 				updated_at TIMESTAMPTZ DEFAULT NOW()
 			)`},
+		{"web_sessions", `
+            CREATE TABLE IF NOT EXISTS web_sessions (
+                token_hash BYTEA PRIMARY KEY,
+                kind TEXT NOT NULL,
+                principal TEXT NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL
+            )`},
+		{"web_sessions_expiry", `CREATE INDEX IF NOT EXISTS web_sessions_expiry ON web_sessions(expires_at)`},
 		{"rooms", `
 			CREATE TABLE IF NOT EXISTS rooms (
 				id TEXT PRIMARY KEY,
@@ -154,7 +170,7 @@ func runMigrations() error {
 				initial_reading INTEGER DEFAULT 0,
 				current_reading INTEGER DEFAULT 0,
 				installation_date TEXT,
-				is_active INTEGER DEFAULT 1,
+				is_active BOOLEAN DEFAULT true,
 				notes TEXT,
 				created_at TIMESTAMPTZ DEFAULT NOW(),
 				updated_at TIMESTAMPTZ DEFAULT NOW()
@@ -240,9 +256,17 @@ func runMigrations() error {
 		{"idx_ra_tenant", `CREATE INDEX IF NOT EXISTS idx_ra_tenant ON room_assignments(tenant_id)`},
 		{"idx_pay_tenant", `CREATE INDEX IF NOT EXISTS idx_pay_tenant ON payments(tenant_id)`},
 		{"idx_tenants_status", `CREATE INDEX IF NOT EXISTS idx_tenants_status ON tenants(status)`},
-	{"building_room", `INSERT INTO rooms (id, room_number, floor, type, price) VALUES ('BUILDING', 'BLDG', 0, 'Utility', 0) ON CONFLICT (id) DO NOTHING`},
-	{"building_water_meter", `INSERT INTO meters (id, room_id, meter_type, meter_number, initial_reading, current_reading, is_active) VALUES ('MTR-BUILDING-Water', 'BUILDING', 'Water', 'BLDG-Water', 0, 0, true) ON CONFLICT (id) DO NOTHING`},
-	{"monthly_readings", `
+		{"building_room", `INSERT INTO rooms (id, room_number, floor, type, price) VALUES ('BUILDING', 'BLDG', 0, 'Utility', 0) ON CONFLICT (id) DO NOTHING`},
+		{"meter_active_boolean", `DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='meters'::regclass AND attname='is_active'
+            AND atttypid='integer'::regtype AND NOT attisdropped) THEN
+            ALTER TABLE meters ALTER COLUMN is_active DROP DEFAULT;
+            ALTER TABLE meters ALTER COLUMN is_active TYPE BOOLEAN USING (is_active<>0);
+            ALTER TABLE meters ALTER COLUMN is_active SET DEFAULT true;
+        END IF;
+        END $$`},
+		{"building_water_meter", `INSERT INTO meters (id, room_id, meter_type, meter_number, initial_reading, current_reading, is_active) VALUES ('MTR-BUILDING-Water', 'BUILDING', 'Water', 'BLDG-Water', 0, 0, true) ON CONFLICT (id) DO NOTHING`},
+		{"monthly_readings", `
 		CREATE TABLE IF NOT EXISTS monthly_readings (
 			id TEXT PRIMARY KEY,
 			meter_id TEXT NOT NULL,
@@ -253,14 +277,14 @@ func runMigrations() error {
 			updated_at TIMESTAMPTZ DEFAULT NOW(),
 			UNIQUE(meter_id, billing_month)
 		)`},
-	{"seed_monthly_readings", `
+		{"seed_monthly_readings", `
 		INSERT INTO monthly_readings (id, meter_id, billing_month, initial_reading, current_reading)
 		SELECT 'MR-' || id || '-' || TO_CHAR(NOW(), 'YYYY-MM'),
 			id, TO_CHAR(NOW(), 'YYYY-MM'), initial_reading, current_reading
 		FROM meters WHERE is_active = true
 		ON CONFLICT (meter_id, billing_month) DO NOTHING`},
-	{"idx_mr_month", `CREATE INDEX IF NOT EXISTS idx_mr_month ON monthly_readings(billing_month)`},
-	{"idx_mr_meter", `CREATE INDEX IF NOT EXISTS idx_mr_meter ON monthly_readings(meter_id)`},
+		{"idx_mr_month", `CREATE INDEX IF NOT EXISTS idx_mr_month ON monthly_readings(billing_month)`},
+		{"idx_mr_meter", `CREATE INDEX IF NOT EXISTS idx_mr_meter ON monthly_readings(meter_id)`},
 		{"tenant_maintenance", `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS has_maintenance BOOLEAN DEFAULT false`},
 		{"maintenance_amount_setting", `INSERT INTO settings (key, value) VALUES ('maintenance_amount', '500') ON CONFLICT (key) DO NOTHING`},
 		{"room_maintenance_amount", `ALTER TABLE rooms ADD COLUMN IF NOT EXISTS maintenance_amount DOUBLE PRECISION DEFAULT 500`},
@@ -313,9 +337,9 @@ func runMigrations() error {
 		{"t_rent_amount", `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS rent_amount DOUBLE PRECISION`},
 		{"t_end_date", `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS end_date TEXT`},
 		// ─── Backfill from old tables before dropping ─────
-		{"backfill_pass", `DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'tenant_passes') THEN UPDATE tenants t SET pass_number = tp.pass_number, pass_issued_at = tp.issued_at FROM tenant_passes tp WHERE tp.tenant_id = t.id AND tp.is_active = 1 AND t.pass_number IS NULL; END IF; END $$`},
+		{"backfill_pass", `DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'tenant_passes') THEN UPDATE tenants t SET pass_number = tp.pass_number, pass_issued_at = tp.issued_at FROM tenant_passes tp WHERE tp.tenant_id = t.id AND tp.is_active::int = 1 AND t.pass_number IS NULL; END IF; END $$`},
 		{"backfill_ver", `DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'tenant_verifications') THEN UPDATE tenants t SET lpu_id_photo = tv.lpu_id_photo, aadhar_photo = tv.aadhar_photo, verification_status = COALESCE(tv.status, 'not_submitted'), verification_submitted_at = tv.submitted_at, verification_verified_at = tv.verified_at, verification_notes = tv.notes FROM tenant_verifications tv WHERE tv.tenant_id = t.id AND t.verification_status = 'not_submitted' AND tv.created_at = (SELECT MAX(tv2.created_at) FROM tenant_verifications tv2 WHERE tv2.tenant_id = t.id); END IF; END $$`},
-		{"backfill_ra", `DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'room_assignments') THEN UPDATE tenants t SET room_id = ra.room_id, rent_amount = COALESCE(ra.rent_amount, 0), end_date = ra.end_date, check_in_date = COALESCE(t.check_in_date, ra.start_date::timestamp) FROM room_assignments ra WHERE ra.tenant_id = t.id AND ra.is_active::int = 1 AND t.room_id IS NULL; END IF; END $$`},
+		{"backfill_ra", `DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'room_assignments') THEN UPDATE tenants t SET room_id = ra.room_id, rent_amount = COALESCE(ra.rent_amount, 0), end_date = ra.end_date, check_in_date = COALESCE(t.check_in_date, (jsonb_populate_record(t, jsonb_build_object('check_in_date', ra.start_date))).check_in_date) FROM room_assignments ra WHERE ra.tenant_id = t.id AND ra.is_active::int = 1 AND t.room_id IS NULL; END IF; END $$`},
 		// ─── Drop dead/merged tables ──────────────────────
 		{"drop_tp", `DROP TABLE IF EXISTS tenant_passes`},
 		{"drop_tv", `DROP TABLE IF EXISTS tenant_verifications`},
@@ -335,7 +359,7 @@ func runMigrations() error {
 			)`},
 		{"idx_pproofs_tenant_month", `CREATE INDEX IF NOT EXISTS idx_pproofs_tenant_month ON payment_proofs(tenant_id, billing_month)`},
 
-			{"complaints", `
+		{"complaints", `
 				CREATE TABLE IF NOT EXISTS complaints (
 					id TEXT PRIMARY KEY,
 					tenant_id TEXT NOT NULL,
@@ -349,20 +373,20 @@ func runMigrations() error {
 					created_at TIMESTAMPTZ DEFAULT NOW(),
 					updated_at TIMESTAMPTZ DEFAULT NOW()
 				)`},
-			{"complaints_fix_columns", `
+		{"complaints_fix_columns", `
 				DO $$
 				BEGIN
 					IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='complaints' AND column_name='problem') THEN
 						ALTER TABLE complaints RENAME COLUMN problem TO subcategory;
 					END IF;
 				END $$`},
-			{"complaints_add_image", `ALTER TABLE complaints ADD COLUMN IF NOT EXISTS image TEXT DEFAULT ''`},
-			{"complaints_add_admin_notes", `ALTER TABLE complaints ADD COLUMN IF NOT EXISTS admin_notes TEXT DEFAULT ''`},
-			{"idx_complaints_tenant", `CREATE INDEX IF NOT EXISTS idx_complaints_tenant ON complaints(tenant_id)`},
-			{"idx_complaints_status", `CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints(status)`},
-			{"idx_complaints_room", `CREATE INDEX IF NOT EXISTS idx_complaints_room ON complaints(room_id)`},
+		{"complaints_add_image", `ALTER TABLE complaints ADD COLUMN IF NOT EXISTS image TEXT DEFAULT ''`},
+		{"complaints_add_admin_notes", `ALTER TABLE complaints ADD COLUMN IF NOT EXISTS admin_notes TEXT DEFAULT ''`},
+		{"idx_complaints_tenant", `CREATE INDEX IF NOT EXISTS idx_complaints_tenant ON complaints(tenant_id)`},
+		{"idx_complaints_status", `CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints(status)`},
+		{"idx_complaints_room", `CREATE INDEX IF NOT EXISTS idx_complaints_room ON complaints(room_id)`},
 
-			{"room_maintenance", `
+		{"room_maintenance", `
 				CREATE TABLE IF NOT EXISTS room_maintenance (
 					id TEXT PRIMARY KEY,
 					room_id TEXT NOT NULL,
@@ -372,9 +396,9 @@ func runMigrations() error {
 					updated_at TIMESTAMPTZ DEFAULT NOW(),
 					UNIQUE(room_id, item_type)
 				)`},
-			{"idx_rm_room", `CREATE INDEX IF NOT EXISTS idx_rm_room ON room_maintenance(room_id)`},
-			// ─── Agreement settings ──────────────────────────
-			{"agreement_terms", `INSERT INTO settings (key, value, description) VALUES ('agreement_terms',
+		{"idx_rm_room", `CREATE INDEX IF NOT EXISTS idx_rm_room ON room_maintenance(room_id)`},
+		// ─── Agreement settings ──────────────────────────
+		{"agreement_terms", `INSERT INTO settings (key, value, description) VALUES ('agreement_terms',
 E'1. The tenant shall pay a monthly rent of Rs. [RENT_AMOUNT] on or before the 7th day of each calendar month. Late payment may attract a penalty as determined by the management.
 
 2. The tenant has paid a refundable security deposit of Rs. [DEPOSIT_AMOUNT]. This deposit will be refunded at the time of vacating the premises, subject to deductions for any damages to the property, outstanding dues, or unpaid bills.
@@ -405,10 +429,10 @@ E'1. The tenant shall pay a monthly rent of Rs. [RENT_AMOUNT] on or before the 7
 
 15. The tenant agrees to keep the premises clean and hygienic at all times. Regular room inspections may be conducted by the management to ensure compliance with cleanliness standards.',
 'Rent agreement terms and conditions with [RENT_AMOUNT], [DEPOSIT_AMOUNT], [LOCK_IN_PERIOD], [ELECTRICITY_RATE] placeholders') ON CONFLICT (key) DO NOTHING`},
-			{"property_address", `INSERT INTO settings (key, value, description) VALUES ('property_address', 'Near Apna Chai Wala, Lovely Professional University, Jalandhar, Punjab', 'Property address printed on rent agreements') ON CONFLICT (key) DO NOTHING`},
-			{"agreement_version", `INSERT INTO settings (key, value, description) VALUES ('agreement_version', '1.0', 'Current agreement terms version for tenant display') ON CONFLICT (key) DO NOTHING`},
-			{"t_agreement_accepted", `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS agreement_accepted BOOLEAN DEFAULT false`},
-			{"t_agreement_accepted_at", `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS agreement_accepted_at TIMESTAMPTZ`},
+		{"property_address", `INSERT INTO settings (key, value, description) VALUES ('property_address', 'Near Apna Chai Wala, Lovely Professional University, Jalandhar, Punjab', 'Property address printed on rent agreements') ON CONFLICT (key) DO NOTHING`},
+		{"agreement_version", `INSERT INTO settings (key, value, description) VALUES ('agreement_version', '1.0', 'Current agreement terms version for tenant display') ON CONFLICT (key) DO NOTHING`},
+		{"t_agreement_accepted", `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS agreement_accepted BOOLEAN DEFAULT false`},
+		{"t_agreement_accepted_at", `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS agreement_accepted_at TIMESTAMPTZ`},
 	}
 
 	for _, m := range migrations {
@@ -437,7 +461,7 @@ func SeedRooms() error {
 	}
 	for _, r := range rooms {
 		_, err := DB.Exec(
-			`INSERT INTO rooms (id, room_number, floor, type, price) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO UPDATE SET room_number=$2, floor=$3, type=$4, price=$5`,
+			`INSERT INTO rooms (id, room_number, floor, type, price) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`,
 			r.id, r.roomNumber, r.floor, r.roomType, r.price,
 		)
 		if err != nil {
@@ -447,30 +471,54 @@ func SeedRooms() error {
 	return nil
 }
 
+// IsLegacyAdminPassword rejects the former public deployment defaults.
+func IsLegacyAdminPassword(password string) bool {
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(password)))
+	return digest == "031a87f85255e7c6fef2b9d8f9bc0eef7d2cf17c69fe3fb3e10a0b202515b3b3" ||
+		digest == "9a5d15999d71fdc04d6904bc7a1eb9f27a8891360368e3b77999943d0c3dc13c"
+}
+
 func SeedAdmin() error {
-	var count int
-	if err := DB.QueryRow("SELECT COUNT(*) FROM users WHERE username = 'admin'").Scan(&count); err != nil {
-		return err
-	}
-	if count > 0 {
-		log.Println("Admin user already exists, skipping seed")
+	username, password := os.Getenv("ADMIN_USERNAME"), os.Getenv("ADMIN_PASSWORD")
+	if password == "" {
 		return nil
 	}
-
-	hash, err := bcrypt.GenerateFromPassword([]byte("Vats@2024"), bcrypt.DefaultCost)
+	if IsLegacyAdminPassword(password) {
+		return fmt.Errorf("ADMIN_PASSWORD uses a retired default")
+	}
+	if username == "" {
+		username = "admin"
+	}
+	var id, hash string
+	err := DB.QueryRow("SELECT id, password_hash FROM users WHERE username=$1 AND role='admin'", username).Scan(&id, &hash)
+	if err == nil && bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil {
+		return nil
+	}
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return err
 	}
-
-	_, err = DB.Exec(
-		`INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, $3, 'admin')`,
-		"usr_admin", "admin", string(hash),
-	)
+	tx, err := DB.Begin()
 	if err != nil {
 		return err
 	}
-	log.Println("Admin user seeded: admin / Vats@2024")
-	return nil
+	defer tx.Rollback()
+	if id == "" {
+		_, err = tx.Exec("INSERT INTO users (id, username, password_hash, role) VALUES ($1,$2,$3,'admin') ON CONFLICT (username) DO NOTHING",
+			fmt.Sprintf("usr_%d", time.Now().UnixNano()), username, string(hashedPassword))
+	} else {
+		_, err = tx.Exec("UPDATE users SET password_hash=$1, updated_at=NOW() WHERE id=$2 AND role='admin'", string(hashedPassword), id)
+		if err == nil {
+			_, err = tx.Exec("DELETE FROM web_sessions WHERE kind='session' AND principal=$1", id)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func SeedMedia() error {
@@ -515,10 +563,10 @@ func SeedMedia() error {
 // plus a building-level water meter. Safe to run multiple times (idempotent).
 // Also deduplicates — keeps only 1 meter per room+type (best one: has meter_number or highest reading).
 func SeedMeters() error {
-		// Remove per-room water meters — only building water meter should exist
-		DB.Exec(`DELETE FROM monthly_readings WHERE meter_id IN (SELECT id FROM meters WHERE meter_type = 'Water' AND room_id != 'BUILDING')`)
-		DB.Exec(`DELETE FROM meter_readings WHERE meter_id IN (SELECT id FROM meters WHERE meter_type = 'Water' AND room_id != 'BUILDING')`)
-			DB.Exec(`DELETE FROM meters WHERE meter_type = 'Water' AND room_id != 'BUILDING'`)
+	// Remove per-room water meters — only building water meter should exist
+	DB.Exec(`DELETE FROM monthly_readings WHERE meter_id IN (SELECT id FROM meters WHERE meter_type = 'Water' AND room_id != 'BUILDING')`)
+	DB.Exec(`DELETE FROM meter_readings WHERE meter_id IN (SELECT id FROM meters WHERE meter_type = 'Water' AND room_id != 'BUILDING')`)
+	DB.Exec(`DELETE FROM meters WHERE meter_type = 'Water' AND room_id != 'BUILDING'`)
 	// Deduplicate: keep only the best meter per room_id + meter_type
 	dedupRows, err := DB.Query(`SELECT room_id, meter_type FROM meters WHERE room_id != 'BUILDING' GROUP BY room_id, meter_type HAVING COUNT(*) > 1`)
 	if err == nil {

@@ -100,7 +100,7 @@
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <span class="font-bold text-sm sm:text-base text-on-surface truncate">{{.Name}}</span>
-            {{if .RoomNumber}}<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-secondary/10 text-secondary shrink-0">Room {{.RoomNumber}}</span>{{end}}
+            {{if .RoomNumber}}<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-secondary/10 text-secondary shrink-0">Room {{.RoomNumber}}</span>{{else if not .RoomID}}<span class="text-xs font-semibold text-on-sf-variant">Waitlist</span>{{end}}
           </div>
           <a href="tel:{{.Phone}}" class="text-xs font-semibold text-primary hover:underline mt-0.5 inline-block">{{.Phone}}</a>
         </div>
@@ -112,11 +112,13 @@
       <div class="flex items-center gap-1.5">
         <a href="https://wa.me/91{{.Phone}}?text={{urlquery (printf "Hi %s, thanks for your interest in Vats Apartment!" .Name)}}" target="_blank"
           class="flex-1 text-center px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-semibold hover:bg-green-700 transition-colors">WhatsApp</a>
+        {{if .RoomID}}
         <form method="POST" action="/admin/inquiries/action" class="flex-1">
           <input type="hidden" name="id" value="{{.ID}}">
           <input type="hidden" name="action" value="approve">
           <button type="submit" class="w-full px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary/90 transition-colors">Approve</button>
         </form>
+        {{end}}
         <form method="POST" action="/admin/inquiries/action" class="flex-1">
           <input type="hidden" name="id" value="{{.ID}}">
           <input type="hidden" name="action" value="decline">
@@ -124,6 +126,22 @@
             class="w-full px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 transition-colors">Decline</button>
         </form>
       </div>
+      {{if not .RoomID}}
+      {{if $.AvailableRooms}}
+      <form method="post" action="/admin/inquiries/action" class="space-y-2">
+        <input type="hidden" name="id" value="{{.ID}}">
+        <input type="hidden" name="action" value="approve">
+        <label for="assign-{{.ID}}" class="block text-xs font-semibold">Room to assign</label>
+        <select name="room" id="assign-{{.ID}}" class="w-full border rounded-lg p-2 text-sm" required>
+          <option value="">Select an available room</option>
+          {{range $.AvailableRooms}}<option value="{{.ID}}">Room {{.RoomNumber}}</option>{{end}}
+        </select>
+        <button type="submit" class="w-full px-3 py-2 rounded-lg bg-primary text-white text-xs font-semibold">Assign room and approve</button>
+      </form>
+      {{else}}
+      <p class="text-xs text-on-sf-variant">Waiting for a room to become available.</p>
+      {{end}}
+      {{end}}
     </div>
     {{end}}
   </div>

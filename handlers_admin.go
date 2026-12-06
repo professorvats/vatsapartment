@@ -57,13 +57,15 @@ func handleAdminDashboard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	rooms, _ := getRooms()
 	renderPrivate(w, "admin_dashboard.html", map[string]interface{}{
-		"Stats":     stats,
-		"Inquiries": inquiries,
-		"OK":        r.URL.Query().Get("ok"),
-		"Err":       r.URL.Query().Get("err"),
-		"Active":    "dashboard",
-		"Title":     "Dashboard",
+		"Stats":          stats,
+		"Inquiries":      inquiries,
+		"AvailableRooms": availableBookingRooms(rooms),
+		"OK":             r.URL.Query().Get("ok"),
+		"Err":            r.URL.Query().Get("err"),
+		"Active":         "dashboard",
+		"Title":          "Dashboard",
 	})
 }
 
@@ -81,30 +83,11 @@ func handleAdminInquiryAction(w http.ResponseWriter, r *http.Request) {
 
 	switch action {
 	case "approve":
-		var roomID string
-		err := db.DB.QueryRow("SELECT COALESCE(room_id,'') FROM tenants WHERE id = $1 AND status = 'pending'", id).Scan(&roomID)
-		if err != nil {
-			http.Redirect(w, r, "/admin/dashboard?err=Inquiry+not+found", http.StatusSeeOther)
+		if message := approveBooking(r, id, r.FormValue("room")); message != "" {
+			http.Redirect(w, r, "/admin/dashboard?err="+url.QueryEscape(message), http.StatusSeeOther)
 			return
 		}
-		if roomID != "" {
-			var taken int
-			db.DB.QueryRow(`SELECT COUNT(*) FROM tenants
-				WHERE room_id = $1 AND status = 'active' AND (end_date IS NULL OR end_date = '') AND id != $2`,
-				roomID, id).Scan(&taken)
-			if taken > 0 {
-				http.Redirect(w, r, "/admin/dashboard?err=Room+"+url.QueryEscape(roomID)+"+is+already+occupied", http.StatusSeeOther)
-				return
-			}
-		}
-		_, err = db.DB.Exec("UPDATE tenants SET status = 'active', updated_at = NOW() WHERE id = $1", id)
-		if err != nil {
-			log.Printf("ERROR approving inquiry %s: %v", id, err)
-			http.Redirect(w, r, "/admin/dashboard?err=Failed+to+approve+inquiry", http.StatusSeeOther)
-			return
-		}
-		log.Printf("Inquiry %s approved (status -> active)", id)
-		http.Redirect(w, r, "/admin/dashboard?ok=Inquiry+approved+%E2%80%94+tenant+is+now+active", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/dashboard?ok=Inquiry+approved", http.StatusSeeOther)
 
 	case "decline":
 		res, err := db.DB.Exec("DELETE FROM tenants WHERE id = $1 AND status = 'pending'", id)
@@ -123,6 +106,49 @@ func handleAdminInquiryAction(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Redirect(w, r, "/admin/dashboard?err=Unknown+action", http.StatusSeeOther)
 	}
+}
+
+func approveBooking(r *http.Request, id, selectedRoom string) string {
+	ctx := r.Context()
+	failure := "Could not approve the inquiry. Please try again."
+	tx, err := db.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return failure
+	}
+	defer tx.Rollback()
+	var roomID string
+	err = tx.QueryRowContext(ctx, "SELECT COALESCE(room_id,'') FROM tenants WHERE id=$1 AND status='pending' FOR UPDATE", id).Scan(&roomID)
+	if err != nil {
+		return "Pending inquiry not found."
+	}
+	fromWaitlist := roomID == ""
+	if fromWaitlist {
+		roomID = selectedRoom
+	}
+	if roomID == "" {
+		return "Select an available room before approving this waitlist request."
+	}
+	var price float64
+	err = tx.QueryRowContext(ctx, "SELECT price FROM rooms WHERE id=$1 AND id<>'BUILDING' AND price>0 FOR UPDATE", roomID).Scan(&price)
+	if err != nil {
+		return "The room is no longer available."
+	}
+	var occupied bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM tenants
+        WHERE room_id=$1 AND status='active' AND (end_date IS NULL OR end_date=''))`, roomID).Scan(&occupied)
+	if err != nil {
+		return failure
+	}
+	if occupied {
+		return "The room is already occupied."
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE tenants SET room_id=$1,
+        rent_amount=CASE WHEN $2 OR COALESCE(rent_amount,0)<=0 THEN $3 ELSE rent_amount END,
+        status='active', updated_at=NOW() WHERE id=$4`, roomID, fromWaitlist, price, id)
+	if err != nil || tx.Commit() != nil {
+		return failure
+	}
+	return ""
 }
 
 type DashboardStats struct {

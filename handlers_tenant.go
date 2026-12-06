@@ -6,33 +6,22 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"strconv"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
-	"vatsapartment-go/db"
 	"golang.org/x/crypto/bcrypt"
+	"vatsapartment-go/db"
 )
 
 func requireTenant(w http.ResponseWriter, r *http.Request) (string, bool) {
-	cookie, err := r.Cookie("tenant_session")
-	if err != nil || cookie.Value == "" {
+	id := sessionPrincipal(r, tenantSession)
+	if id == "" {
 		http.Redirect(w, r, "/login?mode=tenant", http.StatusSeeOther)
 		return "", false
 	}
-	parts := strings.SplitN(cookie.Value, ":", 2)
-	if len(parts) != 2 || parts[0] != "tenant" {
-		http.Redirect(w, r, "/login?mode=tenant", http.StatusSeeOther)
-		return "", false
-	}
-	var count int
-	db.DB.QueryRow("SELECT COUNT(*) FROM tenants WHERE id = $1 AND status = 'active'", parts[1]).Scan(&count)
-	if count == 0 {
-		http.Redirect(w, r, "/login?mode=tenant", http.StatusSeeOther)
-		return "", false
-	}
-	return parts[1], true
+	return id, true
 }
 
 func handleTenantDashboard(w http.ResponseWriter, r *http.Request) {
@@ -46,9 +35,9 @@ func handleTenantDashboard(w http.ResponseWriter, r *http.Request) {
 
 	type TenantInfo struct {
 		ID, Name, Phone, Email, RoomID, RoomNumber, CheckInDate string
-		RentAmount, RoomPrice                                    float64
-		PassNumber                                               string
-		VerificationStatus                                       string
+		RentAmount, RoomPrice                                   float64
+		PassNumber                                              string
+		VerificationStatus                                      string
 		LpuPhoto, AadharPhoto                                   string
 	}
 	var ti TenantInfo
@@ -85,7 +74,7 @@ func handleTenantDashboard(w http.ResponseWriter, r *http.Request) {
 		RentAmount, MaintenanceAmt, ElectricityAmt, WaterAmt, TotalAmount float64
 		DiscountAmount                                                    float64
 		DiscountNote                                                      string
-		Status                                                             string
+		Status                                                            string
 	}
 	var currentBill BillInfo
 	db.DB.QueryRow(`
@@ -202,7 +191,6 @@ func handleTenantDashboard(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-
 func handleTenantDocuments(w http.ResponseWriter, r *http.Request) {
 	tenantID, ok := requireTenant(w, r)
 	if !ok {
@@ -315,16 +303,9 @@ func handleTenantVerificationUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleTenantLogout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     "tenant_session",
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   r.TLS != nil,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   -1,
-	})
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	if endSession(w, r, tenantSession) {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	}
 }
 
 func handleTenantSetPassword(w http.ResponseWriter, r *http.Request) {
@@ -361,16 +342,16 @@ func handleTenantPayments(w http.ResponseWriter, r *http.Request) {
 	// Current pending bills with full breakdown
 	currentMonth := time.Now().Format("2006-01")
 	type PendingBill struct {
-		Month            string
-		TotalAmount      float64
-		Status           string
-		RentAmount       float64
-		RoomPrice        float64
-		MaintenanceAmt   float64
-		ElectricityAmt   float64
-		WaterAmt         float64
-		DiscountAmount   float64
-		DiscountNote     string
+		Month          string
+		TotalAmount    float64
+		Status         string
+		RentAmount     float64
+		RoomPrice      float64
+		MaintenanceAmt float64
+		ElectricityAmt float64
+		WaterAmt       float64
+		DiscountAmount float64
+		DiscountNote   string
 	}
 	var pendingBills []PendingBill
 	billRows, billErr := db.DB.Query(`
@@ -422,8 +403,8 @@ func handleTenantPayments(w http.ResponseWriter, r *http.Request) {
 
 	type TenantPayment struct {
 		ID, Date, Method, Status, MonthCovered, Notes string
-		Amount, LateFee                                float64
-		Screenshot                                     string
+		Amount, LateFee                               float64
+		Screenshot                                    string
 	}
 	var payments []TenantPayment
 	for rows.Next() {
@@ -445,19 +426,17 @@ func handleTenantPayments(w http.ResponseWriter, r *http.Request) {
 	}
 
 	renderPrivate(w, "tenant_payments.html", map[string]interface{}{
-		"Payments":      payments,
-		"PendingBills":  pendingBills,
-		"CurrentMonth":  currentMonth,
-		"Month":         currentMonth,
-		"HasVerifying":  hasVerifying,
-		"TenantInfo":    tpi,
-		"Msg":           msg,
-		"Error":         errMsg,
-		"Active":        "payments",
+		"Payments":     payments,
+		"PendingBills": pendingBills,
+		"CurrentMonth": currentMonth,
+		"Month":        currentMonth,
+		"HasVerifying": hasVerifying,
+		"TenantInfo":   tpi,
+		"Msg":          msg,
+		"Error":        errMsg,
+		"Active":       "payments",
 	})
 }
-
-
 
 // --- Payment Proof Image Uploads ---
 
@@ -700,11 +679,11 @@ func handleTenantMeterDetails(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type MeterDetail struct {
-		MeterType, MeterNumber          string
-		InitialReading, CurrentReading  int
-		Units                           int
-		RatePerUnit                     float64
-		Amount                          float64
+		MeterType, MeterNumber         string
+		InitialReading, CurrentReading int
+		Units                          int
+		RatePerUnit                    float64
+		Amount                         float64
 	}
 	var meters []MeterDetail
 	rows, err := db.DB.Query(`
@@ -767,49 +746,62 @@ func handleTenantMeterDetails(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func getTenantIDFromSession(r *http.Request) string {
-	cookie, err := r.Cookie("tenant_session")
-	if err != nil {
-		return ""
-	}
-	parts := strings.SplitN(cookie.Value, ":", 2)
-	if len(parts) == 2 && parts[0] == "tenant" {
-		return parts[1]
-	}
-	return ""
-}
-
 func handleTenantUploadedFile(w http.ResponseWriter, r *http.Request) {
 	filePath := r.URL.Path
-	if !strings.HasPrefix(filePath, "/uploads/") {
+	filename := strings.TrimPrefix(filePath, "/uploads/")
+	if filename == "" || filename != filepath.Base(filename) || strings.HasPrefix(filename, ".") {
 		http.NotFound(w, r)
 		return
 	}
-
-	// Check admin session
-	if adminCookie, err := r.Cookie("session"); err == nil && adminCookie.Value != "" {
-		var role string
-		db.DB.QueryRow("SELECT role FROM users WHERE username = $1", adminCookie.Value).Scan(&role)
-		if role == "admin" {
-			http.ServeFile(w, r, filePath[1:])
+	if sessionPrincipal(r, adminSession) == "" {
+		tenantID := sessionPrincipal(r, tenantSession)
+		if tenantID == "" {
+			http.NotFound(w, r)
+			return
+		}
+		var allowed bool
+		err := db.DB.QueryRowContext(r.Context(), `SELECT
+            EXISTS (SELECT 1 FROM tenants WHERE id=$1 AND
+                $2 IN (lpu_id_photo, aadhar_photo, agreement_document, document_photo))
+            OR EXISTS (SELECT 1 FROM payment_proofs WHERE tenant_id=$1 AND file_path=$2)
+            OR EXISTS (SELECT 1 FROM payments WHERE tenant_id=$1 AND $2=ANY(string_to_array(screenshot, ',')))
+            OR EXISTS (SELECT 1 FROM complaints WHERE tenant_id=$1 AND image=$2)`, tenantID, filePath).Scan(&allowed)
+		if err != nil || !allowed {
+			http.NotFound(w, r)
 			return
 		}
 	}
-
-	// Check tenant session — only serve if the file belongs to this tenant
-	if tenantCookie, err := r.Cookie("tenant_session"); err == nil && tenantCookie.Value != "" {
-		parts := strings.SplitN(tenantCookie.Value, ":", 2)
-		if len(parts) == 2 && parts[0] == "tenant" {
-			tenantID := parts[1]
-			// Filename format: {prefix}_{tenantID}_{timestamp}.{ext}
-			filename := filepath.Base(filePath)
-			fileParts := strings.SplitN(filename, "_", 3)
-			if len(fileParts) >= 2 && fileParts[1] == tenantID {
-				http.ServeFile(w, r, filePath[1:])
-				return
-			}
-		}
+	root, err := os.OpenRoot("uploads")
+	if err != nil {
+		http.NotFound(w, r)
+		return
 	}
-
-	http.NotFound(w, r)
+	defer root.Close()
+	file, err := root.Open(filename)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	var sample [512]byte
+	n, _ := file.Read(sample[:])
+	contentType := http.DetectContentType(sample[:n])
+	switch contentType {
+	case "image/jpeg", "image/png", "image/webp":
+		w.Header().Set("Content-Type", contentType)
+	default:
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", "attachment")
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	http.ServeContent(w, r, filename, info.ModTime(), file)
 }

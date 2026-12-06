@@ -28,14 +28,7 @@ type BlogPost struct {
 }
 
 func requireAdmin(w http.ResponseWriter, r *http.Request) bool {
-	cookie, err := r.Cookie("session")
-	if err != nil || cookie.Value == "" {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return false
-	}
-	var role string
-	db.DB.QueryRow("SELECT role FROM users WHERE username = $1", cookie.Value).Scan(&role)
-	if role != "admin" {
+	if sessionPrincipal(r, adminSession) == "" {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return false
 	}
@@ -43,7 +36,7 @@ func requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func handleBlog(w http.ResponseWriter, r *http.Request) {
-	posts, err := getPublishedBlogs()
+	posts, err := getPublishedBlogs(0)
 	if err != nil {
 		http.Error(w, "Failed to load blog posts", 500)
 		return
@@ -201,10 +194,10 @@ func handleAdminBlogSave(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Printf("Blog update error: %v", err)
 			renderPrivate(w, "admin_blog_form.html", map[string]interface{}{
-				"FormTitle":    "Edit Blog Post",
-				"Error":        "Failed to save: " + err.Error(),
-				"Active":       "blog",
-				"Title":        "Edit Blog Post",
+				"FormTitle": "Edit Blog Post",
+				"Error":     "Failed to save: " + err.Error(),
+				"Active":    "blog",
+				"Title":     "Edit Blog Post",
 			})
 			return
 		}
@@ -218,10 +211,10 @@ func handleAdminBlogSave(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Printf("Blog insert error: %v", err)
 			renderPrivate(w, "admin_blog_form.html", map[string]interface{}{
-				"FormTitle":    "New Blog Post",
-				"Error":        "Failed to create: " + err.Error(),
-				"Active":       "blog",
-				"Title":        "New Blog Post",
+				"FormTitle": "New Blog Post",
+				"Error":     "Failed to create: " + err.Error(),
+				"Active":    "blog",
+				"Title":     "New Blog Post",
 			})
 			return
 		}
@@ -231,11 +224,11 @@ func handleAdminBlogSave(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/blog", http.StatusSeeOther)
 }
 
-func getPublishedBlogs() ([]BlogPost, error) {
+func getPublishedBlogs(limit int) ([]BlogPost, error) {
 	rows, err := db.DB.Query(
 		`SELECT id, title, slug, COALESCE(excerpt,''), COALESCE(image_url,''), 
 		 COALESCE(author,'Vats Apartment'), TO_CHAR(created_at, 'Mon DD, YYYY')
-		 FROM blog_posts WHERE status = 'published' ORDER BY created_at DESC LIMIT 20`)
+		 FROM blog_posts WHERE status = 'published' ORDER BY created_at DESC, slug LIMIT NULLIF($1,0)`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -259,13 +252,10 @@ func blogHTML(content string) template.HTML {
 
 func handleBlogPreview(w http.ResponseWriter, r *http.Request) {
 	jsonContent(w)
-	posts, err := getPublishedBlogs()
+	posts, err := getPublishedBlogs(3)
 	if err != nil {
 		json.NewEncoder(w).Encode(map[string]interface{}{"posts": []BlogPost{}})
 		return
-	}
-	if len(posts) > 3 {
-		posts = posts[:3]
 	}
 	type Preview struct {
 		Title     string `json:"title"`
@@ -284,17 +274,8 @@ func handleBlogPreview(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]interface{}{"posts": previews})
 }
 
-var validAPIKey string
-
-func setAPIKey(key string) {
-	validAPIKey = key
-}
-
 func checkAPIKey(r *http.Request) bool {
 	key := r.Header.Get("X-API-Key")
-	if key == "" {
-		key = r.URL.Query().Get("api_key")
-	}
 	if key == "" {
 		return false
 	}

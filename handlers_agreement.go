@@ -253,23 +253,12 @@ func handleTenantAgreementAccept(w http.ResponseWriter, r *http.Request) {
 // ─── Print agreement (standalone, no layout) ───────────────
 
 func handleAgreementPrint(w http.ResponseWriter, r *http.Request) {
-	// Determine tenant ID — admin passes ?id=, tenant uses session
-	var tenantID string
-
-	// Try admin auth first
-	adminCookie, _ := r.Cookie("session")
-	if adminCookie != nil && adminCookie.Value != "" {
-		// admin is logged in, get tenant ID from query param
-		tenantID = r.URL.Query().Get("id")
-	} else {
-		// Try tenant auth
-		tenantCookie, err := r.Cookie("tenant_session")
-		if err == nil && tenantCookie.Value != "" {
-			parts := strings.SplitN(tenantCookie.Value, ":", 2)
-			if len(parts) == 2 && parts[0] == "tenant" {
-				tenantID = parts[1]
-			}
+	tenantID := sessionPrincipal(r, tenantSession)
+	if r.URL.Path == "/admin/tenants/agreement/print" {
+		if !requireAdmin(w, r) {
+			return
 		}
+		tenantID = r.URL.Query().Get("id")
 	}
 
 	if tenantID == "" {
@@ -284,5 +273,5 @@ func handleAgreementPrint(w http.ResponseWriter, r *http.Request) {
 	}
 	d.IsPrint = true
 
-	render(w, "agreement_print.html", d)
+	renderPrivate(w, "agreement_print.html", d)
 }

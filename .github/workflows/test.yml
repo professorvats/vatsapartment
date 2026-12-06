@@ -1,0 +1,35 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: vats_test
+          POSTGRES_PASSWORD: vats_test
+          POSTGRES_DB: vats_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vats_test -d vats_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      VATS_TEST_DATABASE_URL: postgres://vats_test:vats_test@localhost:5432/vats_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go test -race ./...
+      - run: go vet ./...

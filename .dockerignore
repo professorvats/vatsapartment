@@ -1,0 +1,5 @@
+.git
+.env
+.env.*
+uploads
+DOKPLOY_ENV_VARS.txt

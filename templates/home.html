@@ -4,11 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Rooms for Rent Near LPU | PG Near LPU University | Vats Apartment</title>
-<meta name="description" content="Premium PG accommodation near LPU. Fully furnished rooms starting ₹9,000/month. Book now!">
+<meta name="description" content="Premium PG accommodation near LPU. Compare furnished rooms, check availability and request a move-in date.">
 <link rel="stylesheet" href="/static/app-tailwind.v2.css">
 <link rel="icon" href="/static/favicon.ico">
 <style>
   body { font-family: system-ui, -apple-system, sans-serif; }
+  .hero-shade { background: linear-gradient(0deg, rgba(0,0,0,.88), rgba(0,0,0,.63) 31%, transparent 78%); }
   .hero-3d { perspective: 1000px; transform-style: preserve-3d; }
   .hero-3d:hover .hero-inner { transform: rotateX(2deg) rotateY(2deg) scale(1.05); }
 .safe-bottom{padding-bottom:env(safe-area-inset-bottom)}
@@ -63,7 +64,7 @@ window.dataLayer.push({'gtm.start':new Date().getTime(),event:'gtm.js'});
         <span class="hidden md:inline">Call</span>
       </a>
       <a href="/login" class="text-sm text-white/65 hover:text-white px-3 py-2 rounded-lg hover:bg-white/5 hidden md:inline-flex items-center gap-1.5 font-medium">Login</a>
-      <a href="/book-now" class="bg-white text-primary px-3 py-1.5 rounded text-xs md:text-sm font-semibold hover:bg-white/90">Check Availability</a>
+
     </div>
   </div>
 </nav>
@@ -97,40 +98,20 @@ window.dataLayer.push({'gtm.start':new Date().getTime(),event:'gtm.js'});
 </nav>
 
 <main class="pb-16 md:pb-0">
-  <!-- Internet Highlight -->
-  <section class="max-w-6xl mx-auto px-4 pt-3 md:pt-4">
-    <div class="bg-primary rounded-lg px-4 py-2.5 flex items-center gap-3 shadow-md">
-      <svg class="w-4 h-4 text-white/80 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.858 15.355-5.858 21.213 0"/></svg>
-      <p class="text-white text-xs md:text-sm font-medium flex-1">High-speed WiFi included in every room</p>
-      <a href="/book-now" class="bg-white text-primary px-3 py-1.5 rounded text-xs font-semibold hover:bg-white/90 shrink-0">Book Now</a>
-    </div>
-  </section>
-
-  <!-- Single Tenant Discount -->
-  <section class="max-w-6xl mx-auto px-4 pt-2 pb-4">
-    <div class="bg-green-600 rounded-lg px-4 py-2.5 flex items-center gap-3 shadow-md">
-      <svg class="w-4 h-4 text-white shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12c0 1.1.9 2 2 2h14v-4"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>
-      <p class="text-white text-xs md:text-sm font-bold flex-1">Single tenant? Get ₹500 OFF every month (after 1st month)!</p>
-      <a href="/book-now" class="bg-white text-green-700 px-3 py-1.5 rounded text-xs font-semibold hover:bg-white/90 shrink-0">Claim Now</a>
-    </div>
-  </section>
   <section class="max-w-6xl mx-auto px-4 py-4 md:py-6">
     <div class="hero-3d relative w-full h-[300px] md:h-[400px] lg:h-[500px] rounded-xl overflow-hidden mb-6 group">
       <div class="hero-inner absolute inset-0 transition-transform duration-500 ease-out">
         <img src="/static/hero-2.webp" alt="Vats Apartment" loading="eager" fetchpriority="high" class="absolute inset-0 w-full h-full object-cover scale-110">
       </div>
-      <div class="absolute inset-0 flex flex-col justify-end p-4 md:p-8 lg:p-16 z-10">
-        <div class="flex flex-wrap gap-2 mb-3">
-          <span class="bg-sec-container text-on-sec-container px-4 py-1.5 rounded-full uppercase text-xs font-semibold">Premium Listing</span>
-          <span class="bg-white/90 text-primary px-4 py-1.5 rounded-full uppercase text-xs font-semibold">Available Now</span>
-        </div>
+      <div class="hero-shade absolute inset-0 flex flex-col justify-end p-4 md:p-8 lg:p-16 z-10">
         <h1 class="text-2xl md:text-4xl lg:text-5xl font-bold text-white mb-2 max-w-3xl leading-tight">
-          Affordable Rooms
+          Furnished rooms near LPU
         </h1>
         <p class="text-white/90 text-sm flex items-center gap-1.5">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
           Near Apna Chai Wala, LPU, Jalandhar, Punjab
         </p>
+        <a href="/book-now" class="mt-4 self-start bg-white text-primary px-5 py-3 rounded-lg font-semibold hover:bg-white/90">{{.BookingCTA}}</a>
       </div>
     </div>
   </section>
@@ -141,19 +122,15 @@ window.dataLayer.push({'gtm.start':new Date().getTime(),event:'gtm.js'});
     <!-- Pricing Card -->
     <div class="bg-sf-lowest rounded-xl border-t-4 border-secondary border border-sf-variant flex flex-col overflow-hidden shadow-sm">
       <div class="p-4 md:p-8">
-        <p class="text-xs text-outline uppercase tracking-wider mb-1">Monthly Rent</p>
-        <p class="text-xs text-secondary uppercase tracking-wider mb-2">Starting from</p>
-        <div class="text-4xl md:text-5xl font-bold text-on-surface">₹9,000<span class="text-lg text-on-sf-variant font-normal">/mo</span></div>
-        <p class="text-xs text-on-sf-variant mt-1">(splitted between roommates)</p>
-        <div class="mt-2 bg-green-50 text-green-700 px-3 py-1.5 rounded-lg border border-green-100 flex items-center gap-2">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12c0 1.1.9 2 2 2h14v-4"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>
-          <span class="text-[11px] font-bold uppercase tracking-tight">₹500 OFF for Single Tenants*</span>
-        </div>
-      </div>
-      <div class="px-4 md:px-8 pb-4 md:pb-8 mt-auto">
-        <a href="/book-now" class="block w-full bg-secondary text-on-secondary text-center py-3 rounded-lg font-semibold hover:bg-secondary/90 transition-colors">
-          Check Availability
-        </a>
+        <h2 class="text-lg font-semibold mb-2">Monthly rent</h2>
+        {{if .StartingRent}}
+        <p class="text-4xl font-bold text-on-surface">₹{{money .StartingRent}}<span class="text-lg text-on-sf-variant font-normal">/month</span></p>
+        <p class="text-sm text-on-sf-variant mt-2">Starting price for the entire room.{{if .SharedRent}} From ₹{{money .SharedRent}} each when shared by two.{{end}}</p>
+        {{else}}
+        <p class="text-sm text-on-sf-variant">See the booking page for current room rates.</p>
+        {{end}}
+        <p class="text-sm text-on-sf-variant mt-2">Furniture and Wi-Fi included. Electricity is billed separately. Review the <a class="underline" href="/terms">security deposit terms</a> before booking.</p>
+        {{with .Offer}}<p class="text-sm mt-2 font-semibold">{{.}}</p>{{end}}
       </div>
     </div>
 
@@ -424,10 +401,10 @@ function carouselScroll(dir){const tr=document.getElementById("carousel-track");
   <!-- CTA -->
   <section class="max-w-6xl mx-auto px-4 mb-16">
     <div class="bg-sf-highest rounded-xl p-6 md:p-12 text-center border border-ol-variant">
-      <h2 class="text-2xl md:text-4xl font-bold mb-3">Ready to Book?</h2>
-      <p class="text-on-sf-variant mb-6 max-w-xl mx-auto">Check room availability and book your premium space near LPU campus today.</p>
+      <h2 class="text-2xl md:text-4xl font-bold mb-3">Planning your move?</h2>
+      <p class="text-on-sf-variant mb-6 max-w-xl mx-auto">Tell us when you plan to move in.</p>
       <div class="flex flex-col sm:flex-row gap-3 justify-center">
-        <a href="/book-now" class="bg-secondary text-on-secondary px-8 py-3 rounded-lg font-semibold hover:bg-secondary/90">Check Availability</a>
+        <a href="/book-now" class="bg-secondary text-on-secondary px-8 py-3 rounded-lg font-semibold hover:bg-secondary/90">{{.BookingCTA}}</a>
         <a href="tel:+919992937447" onclick="window.dataLayer=window.dataLayer||[];window.dataLayer.push({event:'phone_call_click',source:'home_cta'})" class="bg-sf-low border border-ol-variant text-on-surface px-8 py-3 rounded-lg font-semibold hover:bg-sf-high inline-flex items-center justify-center gap-2">Call Now</a>
       </div>
     </div>
@@ -607,7 +584,7 @@ function carouselScroll(dir){const tr=document.getElementById("carousel-track");
       </details>
       <details class="bg-sf-low rounded-lg p-4 border border-ol-variant cursor-pointer">
         <summary class="font-semibold text-sm">What is the rent for rooms near LPU?</summary>
-        <p class="mt-3 text-sm text-on-sf-variant">Fully furnished rooms start at ₹9,000/month with 24/7 security, WiFi, and all modern amenities.</p>
+        <p class="mt-3 text-sm text-on-sf-variant">{{if .StartingRent}}Furnished rooms start at ₹{{money .StartingRent}} per room per month. {{end}}Check the booking page for current room rates.</p>
       </details>
       <details class="bg-sf-low rounded-lg p-4 border border-ol-variant cursor-pointer">
         <summary class="font-semibold text-sm">Is this PG better than LPU hostel?</summary>
@@ -615,7 +592,7 @@ function carouselScroll(dir){const tr=document.getElementById("carousel-track");
       </details>
       <details class="bg-sf-low rounded-lg p-4 border border-ol-variant cursor-pointer">
         <summary class="font-semibold text-sm">Are there affordable budget PG options near LPU?</summary>
-        <p class="mt-3 text-sm text-on-sf-variant">Yes! At ₹9,000/month we offer one of the most budget-friendly fully furnished PG accommodations.</p>
+        <p class="mt-3 text-sm text-on-sf-variant">A twin-sharing room splits the room rent between two occupants. See the booking page for current per-person rates.</p>
       </details>
       <details class="bg-sf-low rounded-lg p-4 border border-ol-variant cursor-pointer">
         <summary class="font-semibold text-sm">What amenities are included?</summary>
@@ -687,46 +664,5 @@ function carouselScroll(dir){const tr=document.getElementById("carousel-track");
 <a href="https://wa.me/919992937447?text=Hi,%20I'm%20interested%20in%20Vats%20Apartment.%20Please%20share%20more%20details." target="_blank" rel="noopener noreferrer" onclick="window.dataLayer=window.dataLayer||[];window.dataLayer.push({event:'whatsapp_click',source:'floating_button'})" class="fixed bottom-6 right-4 z-[1001] w-14 h-14 bg-green-500 text-white rounded-full shadow-lg hidden md:flex items-center justify-center hover:bg-green-600 transition-all hover:scale-105" aria-label="Chat on WhatsApp">
 <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
 </a>
-<div id="booking-popup" class="fixed inset-0 z-[2000] flex items-center justify-center px-4 bg-black/60 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-500">
-  <div class="bg-sf-lowest max-w-md w-full rounded-2xl shadow-2xl overflow-hidden transform scale-95 transition-transform duration-500 relative">
-    <button onclick="closeBookingPopup()" class="absolute top-4 right-4 text-outline hover:text-on-surface transition-colors">
-      <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-    </button>
-    <div class="p-8 text-center">
-      <div class="w-16 h-16 bg-secondary/10 text-secondary rounded-full flex items-center justify-center mx-auto mb-6">
-        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-      </div>
-      <h3 class="text-2xl font-bold text-on-surface mb-2">Exclusive Offer</h3>
-      <p class="text-on-sf-variant mb-6 text-lg">Confirm your room before <span class="text-secondary font-bold">15th July</span> with a booking amount of only <span class="text-on-surface font-bold text-xl">₹2,000</span>!</p>
-      <a href="/book-now" class="block w-full bg-secondary text-on-secondary py-4 rounded-xl font-bold text-lg hover:bg-secondary/90 transition-all transform hover:scale-[1.02]">
-        Book Your Room Now
-      </a>
-      <p class="text-[10px] text-outline mt-4 uppercase tracking-widest">Limited rooms available at Lawgate</p>
-    </div>
-  </div>
-</div>
-
-<script>
-function closeBookingPopup() {
-  const popup = document.getElementById('booking-popup');
-  popup.classList.add('opacity-0');
-  popup.classList.add('pointer-events-none');
-  popup.children[0].classList.add('scale-95');
-  localStorage.setItem('booking_popup_dismissed', 'true');
-}
-
-window.addEventListener('load', function() {
-  setTimeout(function() {
-    if (!localStorage.getItem('booking_popup_dismissed')) {
-      const popup = document.getElementById('booking-popup');
-      popup.classList.remove('opacity-0');
-      popup.classList.remove('pointer-events-none');
-      popup.children[0].classList.remove('scale-95');
-      popup.children[0].classList.add('scale-100');
-    }
-  }, 30000);
-});
-</script>
-
 </body>
 </html>

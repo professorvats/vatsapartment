@@ -39,6 +39,8 @@ DOKPLOY_ENV_VARS.txt
 
 # Uploads / user content
 static/uploads/*
+/uploads/*
+!/uploads/.gitkeep
 
 # Temporary files
 tmp/
