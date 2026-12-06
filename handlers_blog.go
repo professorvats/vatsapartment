@@ -15,16 +15,17 @@ import (
 )
 
 type BlogPost struct {
-	ID        string
-	Title     string
-	Slug      string
-	Excerpt   string
-	Content   string
-	ImageURL  string
-	Author    string
-	Status    string
-	CreatedAt string
-	UpdatedAt string
+	ID         string
+	Title      string
+	Slug       string
+	Excerpt    string
+	Content    string
+	ImageURL   string
+	Author     string
+	Status     string
+	RevisionOf string
+	CreatedAt  string
+	UpdatedAt  string
 }
 
 func requireAdmin(w http.ResponseWriter, r *http.Request) bool {
@@ -102,7 +103,7 @@ func handleAdminBlogList(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := db.DB.Query(
 		`SELECT id, title, slug, COALESCE(excerpt,''), COALESCE(image_url,''), status, 
-		 TO_CHAR(created_at, 'Mon DD, YYYY')
+		 TO_CHAR(created_at, 'Mon DD, YYYY'), COALESCE(revision_of,'')
 		 FROM blog_posts ORDER BY created_at DESC`)
 	if err != nil {
 		http.Error(w, "Failed to load blog posts", 500)
@@ -113,7 +114,7 @@ func handleAdminBlogList(w http.ResponseWriter, r *http.Request) {
 	var posts []BlogPost
 	for rows.Next() {
 		var p BlogPost
-		rows.Scan(&p.ID, &p.Title, &p.Slug, &p.Excerpt, &p.ImageURL, &p.Status, &p.CreatedAt)
+		rows.Scan(&p.ID, &p.Title, &p.Slug, &p.Excerpt, &p.ImageURL, &p.Status, &p.CreatedAt, &p.RevisionOf)
 		posts = append(posts, p)
 	}
 	if posts == nil {
@@ -134,9 +135,9 @@ func handleAdminBlogForm(w http.ResponseWriter, r *http.Request) {
 	if editID != "" {
 		var post BlogPost
 		err := db.DB.QueryRow(
-			`SELECT id, title, slug, COALESCE(excerpt,''), content, COALESCE(image_url,''), status
+			`SELECT id, title, slug, COALESCE(excerpt,''), content, COALESCE(image_url,''), status, COALESCE(revision_of,'')
 			 FROM blog_posts WHERE id = $1`, editID,
-		).Scan(&post.ID, &post.Title, &post.Slug, &post.Excerpt, &post.Content, &post.ImageURL, &post.Status)
+		).Scan(&post.ID, &post.Title, &post.Slug, &post.Excerpt, &post.Content, &post.ImageURL, &post.Status, &post.RevisionOf)
 		if err == nil {
 			data["FormTitle"] = "Edit Blog Post"
 			data["Post"] = post
@@ -170,10 +171,10 @@ func handleAdminBlogSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if title == "" || content == "" {
+	if title == "" || content == "" || (status != "draft" && status != "published") {
 		renderPrivate(w, "admin_blog_form.html", map[string]interface{}{
 			"FormTitle": "New Blog Post",
-			"Error":     "Title and content are required",
+			"Error":     "Title, content and a valid publish status are required",
 			"Active":    "blog",
 			"Title":     "New Blog Post",
 		})
@@ -187,10 +188,9 @@ func handleAdminBlogSave(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().Format("2006-01-02 15:04:05")
 
 	if id != "" {
-		_, err := db.DB.Exec(
-			`UPDATE blog_posts SET title=$1, slug=$2, excerpt=$3, content=$4, image_url=$5, status=$6, updated_at=$7 WHERE id=$8`,
-			title, slug, excerpt, content, imageURL, status, now, id,
-		)
+		err := saveExistingBlog(r, BlogPost{
+			ID: id, Title: title, Slug: slug, Excerpt: excerpt, Content: content, ImageURL: imageURL, Status: status,
+		})
 		if err != nil {
 			log.Printf("Blog update error: %v", err)
 			renderPrivate(w, "admin_blog_form.html", map[string]interface{}{
@@ -272,76 +272,6 @@ func handleBlogPreview(w http.ResponseWriter, r *http.Request) {
 			CreatedAt: p.CreatedAt})
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{"posts": previews})
-}
-
-func checkAPIKey(r *http.Request) bool {
-	key := r.Header.Get("X-API-Key")
-	if key == "" {
-		return false
-	}
-	var exists int
-	db.DB.QueryRow("SELECT 1 FROM api_keys WHERE key = $1", key).Scan(&exists)
-	if exists == 1 {
-		db.DB.Exec("UPDATE api_keys SET last_used_at = NOW() WHERE key = $1", key)
-	}
-	return exists == 1
-}
-
-func handleAPIBlogCreate(w http.ResponseWriter, r *http.Request) {
-	jsonContent(w)
-
-	if !checkAPIKey(r) {
-		w.WriteHeader(401)
-		json.NewEncoder(w).Encode(map[string]interface{}{"error": "Invalid or missing API key"})
-		return
-	}
-
-	var body struct {
-		Title    string `json:"title"`
-		Slug     string `json:"slug"`
-		Content  string `json:"content"`
-		Excerpt  string `json:"excerpt"`
-		ImageURL string `json:"image_url"`
-		Status   string `json:"status"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		w.WriteHeader(400)
-		json.NewEncoder(w).Encode(map[string]interface{}{"error": "Invalid JSON body"})
-		return
-	}
-
-	if body.Title == "" || body.Content == "" {
-		w.WriteHeader(400)
-		json.NewEncoder(w).Encode(map[string]interface{}{"error": "title and content are required"})
-		return
-	}
-
-	if body.Slug == "" {
-		body.Slug = strings.ToLower(strings.ReplaceAll(body.Title, " ", "-"))
-	}
-	if body.Status == "" {
-		body.Status = "draft"
-	}
-
-	id := fmt.Sprintf("blog_%d", time.Now().UnixNano())
-	now := time.Now().Format("2006-01-02 15:04:05")
-
-	_, err := db.DB.Exec(
-		`INSERT INTO blog_posts (id, title, slug, excerpt, content, image_url, status, created_at, updated_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8)`,
-		id, body.Title, body.Slug, body.Excerpt, body.Content, body.ImageURL, body.Status, now,
-	)
-	if err != nil {
-		w.WriteHeader(500)
-		json.NewEncoder(w).Encode(map[string]interface{}{"error": "Failed to create post: " + err.Error()})
-		return
-	}
-
-	w.WriteHeader(201)
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success": true,
-		"id":      id,
-		"slug":    body.Slug})
 }
 
 func handleAdminAPIKeys(w http.ResponseWriter, r *http.Request) {

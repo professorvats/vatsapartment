@@ -3,7 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Book Your Room — Vats Apartment</title>
+<title>Check Room Availability Near LPU | Vats Apartment</title>
+<meta name="description" content="Check room availability and monthly rent near LPU at Vats Apartment. Send a room inquiry or join the waitlist for your preferred move-in date.">
+<link rel="canonical" href="https://vatsapartment.com/book-now">
 <link rel="stylesheet" href="/static/app-tailwind.v2.css">
 
 <link rel="icon" href="/static/favicon.ico">
@@ -80,7 +82,8 @@ window.dataLayer.push({'gtm.start':new Date().getTime(),event:'gtm.js'});
   <div class="max-w-6xl mx-auto px-4 pt-6 md:pt-8 pb-16">
     <header class="mb-6">
       <h1 class="text-2xl md:text-3xl font-bold">{{if .NoRoomsAvailable}}Join the room waitlist{{else}}Request a room{{end}}</h1>
-      <p class="mt-2 text-on-sf-variant">{{if .NoRoomsAvailable}}All rooms are currently occupied. Tell us when you plan to move in and we’ll contact you if one opens up.{{else}}Choose a room and your preferred move-in date. We’ll confirm availability on WhatsApp.{{end}}</p>
+      <p class="mt-2 text-on-sf-variant">{{if .NoRoomsAvailable}}No rooms are available to book right now. Share your preferred move-in date and we’ll contact you if a room opens up.{{else}}Choose a room and your preferred move-in date. We’ll confirm availability on WhatsApp.{{end}}</p>
+      <p class="mt-2 text-sm text-on-sf-variant"><a href="/room-showcase" class="underline">Tour the rooms</a> or <a href="/location" class="underline">see the location near LPU</a>.</p>
       {{with .Offer}}<p class="mt-2 text-sm font-semibold">{{.}}</p>{{end}}
     </header>
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 md:gap-6 items-start">

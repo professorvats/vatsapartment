@@ -71,6 +71,7 @@ func TestDatabaseIntegration(t *testing.T) {
 	})
 	t.Run("portal sessions and private proofs", testPrivateProofs)
 	t.Run("blog batch", testBlogBatch)
+	t.Run("blog revisions and daily publishing", testBlogEditorialAPI)
 }
 
 func testBookingFlow(t *testing.T) {
@@ -254,4 +255,77 @@ func testBlogBatch(t *testing.T) {
 		}
 	}
 
+}
+
+func testBlogEditorialAPI(t *testing.T) {
+	_, err := db.DB.Exec(`INSERT INTO api_keys (id, key, name, permissions) VALUES
+		('test-editor','editor-key','Editor','blog'), ('test-daily','daily-key','Daily','blog_daily')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(key string, input blogInput) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPost, "/api/blog", strings.NewReader(string(body)))
+		request.Header.Set("X-API-Key", key)
+		response := httptest.NewRecorder()
+		handleAPIBlogCreate(response, request)
+		return response
+	}
+	expect := func(response *httptest.ResponseRecorder, want int) {
+		t.Helper()
+		if response.Code != want {
+			t.Fatalf("got %d, want %d: %s", response.Code, want, response.Body)
+		}
+	}
+	expect(create("", blogInput{}), http.StatusUnauthorized)
+	expect(create("editor-key", blogInput{Title: "Original", Slug: "editorial-original", Content: "Live original", Status: "published"}), http.StatusCreated)
+	revision := blogInput{Title: "Edited", Content: "Editorial revision", RevisionOf: "editorial-original", Status: "draft"}
+	expect(create("daily-key", revision), http.StatusForbidden)
+	response := create("editor-key", revision)
+	expect(response, http.StatusCreated)
+	var created struct{ ID string }
+	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	revision.Content = "Retry content"
+	expect(create("editor-key", revision), http.StatusCreated)
+	assertArticle := func(slug, content, status string) {
+		t.Helper()
+		var storedContent, storedStatus string
+		err := db.DB.QueryRow(`SELECT content, status FROM blog_posts WHERE slug=$1`, slug).Scan(&storedContent, &storedStatus)
+		if err != nil || storedContent != content || storedStatus != status {
+			t.Fatalf("%s: got %q / %q (%v)", slug, storedContent, storedStatus, err)
+		}
+	}
+	assertArticle("editorial-original", "Live original", "published")
+	assertArticle("review-editorial-original", "Editorial revision", "draft")
+	request := httptest.NewRequest(http.MethodPost, "/admin/blog/save", nil)
+	if err := saveExistingBlog(request, BlogPost{ID: created.ID, Slug: "attempted-url-change", Title: "Edited", Content: "Approved", Status: "published"}); err != nil {
+		t.Fatal(err)
+	}
+	assertArticle("editorial-original", "Approved", "published")
+	var count int
+	if err := db.DB.QueryRow(`SELECT count(*) FROM blog_posts WHERE id=$1`, created.ID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("published revision row still exists: %d, %v", count, err)
+	}
+
+	paragraph := strings.Repeat("Compare details before choosing a rental room. ", 20)
+	daily := blogInput{
+		Title: "A rental room checklist near LPU", Slug: "rental-room-checklist-test",
+		Excerpt: "Compare a rental room with this practical checklist before making a booking near Lovely Professional University.",
+		Status:  "published", Intro: "Begin with this example: <script>alert(1)</script>",
+		Sections: []blogSection{{"Room condition", []string{paragraph}}, {"Written terms", []string{paragraph}}, {"Before signing", []string{paragraph}}},
+	}
+	expect(create("daily-key", daily), http.StatusCreated)
+	daily.Slug = "second-automated-post"
+	expect(create("daily-key", daily), http.StatusConflict)
+	var content string
+	if err := db.DB.QueryRow(`SELECT content FROM blog_posts WHERE slug='rental-room-checklist-test' AND status='published'`).Scan(&content); err != nil ||
+		strings.Contains(content, "<script>") || !strings.Contains(content, "&lt;script&gt;") || !strings.Contains(content, `href="/book-now"`) {
+		t.Fatalf("daily article did not produce safe published HTML: %v", err)
+	}
 }
